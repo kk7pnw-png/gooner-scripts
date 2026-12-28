@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Sort Incoming -> Movies / Music, then clean up. Made by Hark for Todd, Dec 2026.
+# Music: FLAC wins. An MP3 is only deleted when a FLAC of the same song replaces it.
 # Shows a preview first. Nothing moves or gets deleted until you type y.
 import json, os, re, shutil, subprocess, sys, time
 
@@ -11,6 +12,8 @@ VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".webm"}
 AUDIO = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".wma", ".alac", ".ape"}
 SUBS  = {".srt", ".sub", ".idx", ".ass", ".ssa"}
 MUSIC_KEEP = AUDIO | {".jpg", ".jpeg", ".png", ".cue", ".log", ".m3u", ".pdf"}
+LOSSLESS = {".flac", ".alac", ".ape", ".wav"}
+LOSSY = AUDIO - LOSSLESS
 PARTIAL = (".!qb", ".part", ".crdownload", ".tmp")
 # Folders/files sortit must never touch. Add your own with SI_NEVER="name1,name2".
 NEVER = {"gocryptfs.conf", "gocryptfs.diriv"} | {n.strip().lower() for n in os.environ.get("SI_NEVER", "").split(",") if n.strip()}
@@ -120,6 +123,25 @@ def plan_item(name):
         return ("music", path, dest, moves)
     return ("skip", path, "not a movie or music, left alone", [])
 
+def norm(t):
+    """Name with junk like [FLAC], (320kbps), (2005), punctuation and case removed."""
+    t = re.sub(r"[\[(\{].*?[\])\}]", "", t.lower())
+    t = re.sub(r"\b(flac|mp3|320|v0|web|cd|16bit|24bit|lossless|kbps)\b", "", t)
+    return re.sub(r"[^a-z0-9]", "", t)
+
+def track_key(f, album):
+    return norm(album) + "/" + norm(os.path.splitext(os.path.basename(f))[0])
+
+def music_index():
+    """Every song already in the Music library, by album + song name."""
+    idx = {}
+    for root, _, files in os.walk(MUSIC):
+        for f in files:
+            if ext(f) in AUDIO:
+                album = os.path.basename(root) if root != MUSIC else ""
+                idx.setdefault(track_key(f, album), []).append(os.path.join(root, f))
+    return idx
+
 def same_file(a, b):
     try:
         return os.path.getsize(a) == os.path.getsize(b)
@@ -135,7 +157,7 @@ def main():
     if not plans:
         print("Incoming is already empty. Nothing to do.")
         return
-    work = []
+    work, idx = [], music_index()
     print("\n=== PREVIEW (nothing has changed yet) ===\n")
     for kind, path, info, moves in plans:
         name = os.path.basename(path)
@@ -144,7 +166,7 @@ def main():
             continue
         if kind == "delete":
             print(f"  DELETE  {name}  ({info})")
-            work.append((kind, path, info, []))
+            work.append((kind, path, info, [], []))
             continue
         todo, dupes = [], 0
         for src, dst in moves:
@@ -158,14 +180,35 @@ def main():
             todo.append((src, dst))
         if todo is None:
             continue
+        upgrade, have_flac = [], 0
+        if kind == "music":
+            keep = []
+            for src, dst in todo:
+                if ext(src) not in AUDIO:
+                    keep.append((src, dst)); continue
+                album = os.path.basename(os.path.dirname(dst)) if os.path.dirname(dst) != MUSIC else ""
+                twins = [t for t in idx.get(track_key(src, album), []) if t != dst]
+                if ext(src) in LOSSY and any(ext(t) in LOSSLESS for t in twins):
+                    have_flac += 1
+                    continue
+                if ext(src) in LOSSLESS:
+                    upgrade += [t for t in twins if ext(t) in LOSSY]
+                keep.append((src, dst))
+            if not any(ext(s_) in AUDIO for s_, _ in keep):
+                keep = []
+            todo = keep
         size = sum(os.path.getsize(s) for s, _ in todo)
         label = "MOVIE " if kind == "movie" else "MUSIC "
         if todo:
             print(f"  {label}  {name}  ->  {info}  ({len(todo)} files, {gb(size)})")
         if dupes:
             print(f"  ALREADY {name}  ({dupes} files already in the library; Incoming copy will be deleted)")
+        if have_flac:
+            print(f"  HAVE FLAC {name}  ({have_flac} MP3s skipped, the FLAC is already in the library)")
+        for old in upgrade:
+            print(f"  UPGRADE  replaces {os.path.relpath(old, MUSIC)}  (FLAC is coming in, this lower-quality copy gets deleted)")
         print(f"          then delete what's left of it in Incoming")
-        work.append((kind, path, info, todo))
+        work.append((kind, path, info, todo, upgrade))
     if not work:
         print("\nNothing to move or delete.")
         return
@@ -175,13 +218,21 @@ def main():
         print("Cancelled. Nothing changed.")
         return
     print()
-    for kind, path, info, todo in work:
+    for kind, path, info, todo, upgrade in work:
         name = os.path.basename(path)
         try:
             for src, dst in todo:
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 print(f"  moving  {os.path.basename(src)} ...", flush=True)
                 shutil.move(src, dst)
+            for old in upgrade:
+                if os.path.exists(old):
+                    os.remove(old)
+                    print(f"  removed lower-quality {os.path.basename(old)}")
+                    d = os.path.dirname(old)
+                    if d != MUSIC and not any(ext(x) in AUDIO for x in all_files(d)):
+                        shutil.rmtree(d)
+                        print(f"  removed old album folder {os.path.basename(d)} (no songs left in it)")
             if os.path.isdir(path):
                 shutil.rmtree(path)
             elif os.path.exists(path):

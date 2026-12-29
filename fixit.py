@@ -46,8 +46,8 @@ def problems(streams):
         return None, []
     why = []
     codec = (v.get("codec_name") or "").lower()
-    if codec != "h264":
-        why.append(codec.upper() or "unknown codec")
+    if codec in ("hevc", "h265", "av1", "vp9"):
+        why.append(codec.upper())
     pix = v.get("pix_fmt") or ""
     if "10" in pix or "12" in pix:
         why.append("10-bit")

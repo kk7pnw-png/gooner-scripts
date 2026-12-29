@@ -67,10 +67,15 @@ def clean_name(stem):
 def find():
     jobs = []
     now = time.time()
+    print("Checking movies (this can take a while on a big library) ...", flush=True)
+    checked = 0
     for root, dirs, files in os.walk(INCOMING):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for f in files:
             p = os.path.join(root, f)
+            checked += 1
+            if checked % 25 == 0:
+                print(f"  checked {checked} files ...", flush=True)
             ext = os.path.splitext(f)[1].lower()
             if ext not in VIDEO_EXT or "sample" in f.lower() or "[x264 1080p]" in f:
                 continue

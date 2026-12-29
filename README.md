@@ -36,6 +36,10 @@ The overnight helper. Cron starts it at midnight:
 - Does nothing if Incoming is empty
 - Runs fixit, but starts no new movie after 7 AM
 - Then runs sortit to move movies and music into the libraries
+- Grabs YouTube links you saved during the day with `grablater LINK`
+- Updates yt-dlp so grab keeps working
+- Skips converting when the drive has under 50 GB free
+- Cleans up half-finished `.part.mkv` files from a crash
 - Writes a log; type `nightlog` in the morning to read it
 
 Jellyfin's own library scan picks up the new files at 6:30 AM.

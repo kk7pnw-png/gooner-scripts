@@ -7,11 +7,11 @@ What it does:
   - Finds the ones sortit calls WRONG FORMAT: HEVC/x265, AV1, VP9, 10-bit, HDR, or bigger than 1080p.
   - Shows a preview. Nothing happens until you type y.
   - Converts each to H.264 8-bit, up to 1080p, AAC audio, subtitles kept, as a .mkv in Incoming.
-  - Moves the original to Downloads/Originals (it is NOT deleted). Delete those yourself once happy.
+  - Checks the new copy (video present, same length) and only then deletes the original.
   - Then run sortit to move the new copies into Movies.
 
   fixit library   does the same for movies already in the Movies library: the new copy
-                  lands in the same movie folder, the original moves to Downloads/Originals/Movies.
+                  lands in the same movie folder and the original is deleted once the copy checks out.
 """
 import json, os, re, shutil, subprocess, sys, time
 
@@ -113,6 +113,23 @@ def build_cmd(src, dst, streams, v, hdr, tonemap=True):
     return cmd
 
 
+def duration(path):
+    try:
+        out = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration",
+                              "-of", "default=nw=1:nk=1", path], capture_output=True, text=True, timeout=120).stdout
+        return float(out.strip())
+    except Exception:
+        return 0.0
+
+
+def copy_ok(src, dst):
+    streams = probe(dst) or []
+    if not any(s.get("codec_type") == "video" and s.get("codec_name") == "h264" for s in streams):
+        return False
+    a, b = duration(src), duration(dst)
+    return a > 0 and b > 0 and abs(a - b) <= max(5.0, a * 0.01)
+
+
 def gb(n):
     return f"{n / 1024**3:.1f} GB"
 
@@ -126,12 +143,11 @@ def main():
     for p, _, _, why, size in jobs:
         print(f"  FIX   {os.path.relpath(p, INCOMING)}  ({gb(size)})")
         print(f"        because: {', '.join(why)}  ->  H.264 1080p .mkv in {'its movie folder' if LIBRARY_MODE else 'Incoming'}")
-        print(f"        original moves to {ORIGINALS} (not deleted)")
+        print("        original deleted after the new copy checks out")
     print(f"\n{len(jobs)} movie(s). Roughly an hour or more each. Leave this window open.")
     if input("Go ahead? Type y and press Enter (anything else cancels): ").strip().lower() != "y":
         print("Cancelled. Nothing changed.")
         return
-    os.makedirs(ORIGINALS, exist_ok=True)
     done = failed = 0
     for i, (p, streams, v, why, _) in enumerate(jobs, 1):
         folder = os.path.dirname(p)
@@ -150,12 +166,14 @@ def main():
                 os.remove(tmp)
             failed += 1
             continue
+        if not copy_ok(p, tmp):
+            print(f"  CHECK FAILED  {stem}: new copy looks wrong, kept the original and removed the copy")
+            os.remove(tmp)
+            failed += 1
+            continue
         os.rename(tmp, dst)
-        rel = os.path.relpath(folder, INCOMING)
-        keep = os.path.join(ORIGINALS, "" if rel == "." else rel)
-        os.makedirs(keep, exist_ok=True)
-        shutil.move(p, os.path.join(keep, os.path.basename(p)))
-        print(f"  DONE    {os.path.basename(dst)}")
+        os.remove(p)
+        print(f"  DONE    {os.path.basename(dst)}  (original deleted)")
         done += 1
     print(f"\nAll done. {done} converted, {failed} failed.")
     if LIBRARY_MODE:

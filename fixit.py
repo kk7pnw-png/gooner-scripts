@@ -9,11 +9,19 @@ What it does:
   - Converts each to H.264 8-bit, up to 1080p, AAC audio, subtitles kept, as a .mkv in Incoming.
   - Moves the original to Downloads/Originals (it is NOT deleted). Delete those yourself once happy.
   - Then run sortit to move the new copies into Movies.
+
+  fixit library   does the same for movies already in the Movies library: the new copy
+                  lands in the same movie folder, the original moves to Downloads/Originals/Movies.
 """
 import json, os, re, shutil, subprocess, sys, time
 
 INCOMING = os.environ.get("FIX_INCOMING", "/media/disco/Downloads/Incoming")
 ORIGINALS = os.environ.get("FIX_ORIGINALS", "/media/disco/Downloads/Originals")
+MOVIES = os.environ.get("FIX_MOVIES", "/media/disco/Video/Media/Movies")
+LIBRARY_MODE = len(sys.argv) > 1 and sys.argv[1].lower() in ("library", "lib", "movies")
+if LIBRARY_MODE:
+    INCOMING = MOVIES
+    ORIGINALS = os.path.join(ORIGINALS, "Movies")
 FFDIR = "/usr/lib/jellyfin-ffmpeg"
 FFMPEG = os.path.join(FFDIR, "ffmpeg") if os.path.exists(os.path.join(FFDIR, "ffmpeg")) else "ffmpeg"
 FFPROBE = os.path.join(FFDIR, "ffprobe") if os.path.exists(os.path.join(FFDIR, "ffprobe")) else "ffprobe"
@@ -112,12 +120,12 @@ def gb(n):
 def main():
     jobs = find()
     if not jobs:
-        print("Nothing to fix. Every movie in Incoming already plays on the TV.")
+        print(f"Nothing to fix. Every movie in {'the library' if LIBRARY_MODE else 'Incoming'} already plays on the TV.")
         return
     print("\n=== PREVIEW (nothing has changed yet) ===\n")
     for p, _, _, why, size in jobs:
         print(f"  FIX   {os.path.relpath(p, INCOMING)}  ({gb(size)})")
-        print(f"        because: {', '.join(why)}  ->  H.264 1080p .mkv in Incoming")
+        print(f"        because: {', '.join(why)}  ->  H.264 1080p .mkv in {'its movie folder' if LIBRARY_MODE else 'Incoming'}")
         print(f"        original moves to {ORIGINALS} (not deleted)")
     print(f"\n{len(jobs)} movie(s). Roughly an hour or more each. Leave this window open.")
     if input("Go ahead? Type y and press Enter (anything else cancels): ").strip().lower() != "y":
@@ -150,7 +158,10 @@ def main():
         print(f"  DONE    {os.path.basename(dst)}")
         done += 1
     print(f"\nAll done. {done} converted, {failed} failed.")
-    print("Next: run sortit to move them into Movies, then tell Hark to refresh Jellyfin.")
+    if LIBRARY_MODE:
+        print("Next: tell Hark to refresh Jellyfin.")
+    else:
+        print("Next: run sortit to move them into Movies, then tell Hark to refresh Jellyfin.")
 
 
 if __name__ == "__main__":

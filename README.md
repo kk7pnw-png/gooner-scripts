@@ -25,6 +25,25 @@ export SI_NEVER="myvault,otherfolder"
 
 Paths can be changed with `SI_INCOMING`, `SI_MOVIES` and `SI_MUSIC`.
 
+## fixit
+
+Converts movies the Samsung TV can't play (HEVC/x265, AV1, VP9, 10-bit, HDR, bigger than 1080p) to H.264 1080p.
+`fixit` works on Incoming, `fixit library` on the Movies library. Preview first, then `y`.
+
+## nightshift.sh
+
+The overnight helper. Cron starts it at midnight:
+- Does nothing if Incoming is empty
+- Runs fixit, but starts no new movie after 7 AM
+- Then runs sortit to move movies and music into the libraries
+- Writes a log; type `nightlog` in the morning to read it
+
+Jellyfin's own library scan picks up the new files at 6:30 AM.
+
+## grab.sh (`grab`)
+
+Saves a YouTube video or playlist into Jellyfin as a TV-safe H.264 mp4. `grab -m` saves audio only.
+
 ## License
 
 MIT. See `LICENSE`.

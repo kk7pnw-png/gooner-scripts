@@ -28,6 +28,13 @@ FFPROBE = os.path.join(FFDIR, "ffprobe") if os.path.exists(os.path.join(FFDIR, "
 VIDEO_EXT = {".mkv", ".mp4", ".m4v", ".webm", ".avi", ".mov", ".ts", ".m2ts", ".wmv"}
 MIN_SIZE = 300 * 1024 * 1024   # skip anything under 300 MB (samples, extras)
 SETTLE_SECS = 15 * 60          # skip files changed in the last 15 minutes (still downloading)
+# Night mode: FIX_STOP_HOUR=7 means don't START a new movie after 7 AM (the one running finishes).
+STOP_HOUR = int(os.environ.get("FIX_STOP_HOUR", "-1"))
+
+
+def past_stop_time():
+    h = time.localtime().tm_hour
+    return STOP_HOUR >= 0 and STOP_HOUR <= h < 18
 
 
 def probe(path):
@@ -155,6 +162,9 @@ def main():
         return
     done = failed = 0
     for i, (p, streams, v, why, _) in enumerate(jobs, 1):
+        if past_stop_time():
+            print(f"\nIt's past {STOP_HOUR}:00, so I stopped before starting the rest. They'll go tomorrow night.")
+            break
         folder = os.path.dirname(p)
         stem = os.path.splitext(os.path.basename(p))[0]
         dst = os.path.join(folder, clean_name(stem) + ".mkv")
